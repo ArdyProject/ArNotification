@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">ArNotification</string>
+    <string name="listener_service_name">ArNotification Vault Listener</string>
+</resources>

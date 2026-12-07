@@ -1,0 +1,24 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Outer Chronos Arc -->
+    <path
+        android:pathData="M31,42 A23,23 0 0,1 77,42"
+        android:strokeWidth="3.5"
+        android:strokeLineCap="round"
+        android:strokeColor="#F59E0B" />
+    <!-- Vault Bell Silhouette -->
+    <path
+        android:fillColor="#F4F1EA"
+        android:pathData="M54,31 C45.2,31 38,38.2 38,47 L38,59 L33,66 L75,66 L70,59 L70,47 C70,38.2 62.8,31 54,31 Z" />
+    <!-- Inner Vault Core Cutout -->
+    <path
+        android:fillColor="#0B0D10"
+        android:pathData="M54,42 L61,54 L47,54 Z" />
+    <!-- Amber Clapper Pulse -->
+    <path
+        android:fillColor="#F59E0B"
+        android:pathData="M48,69 A6,6 0 0,0 60,69 Z" />
+</vector>
