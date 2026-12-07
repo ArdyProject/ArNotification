@@ -32,6 +32,13 @@ jobs:
           if [ ! -d "$SDK_DIR" ]; then
             SDK_DIR="$HOME/android-sdk"
             mkdir -p "$SDK_DIR/cmdline-tools"
+          elif [ ! -w "$SDK_DIR" ]; then
+            if command -v sudo >/dev/null 2>&1; then
+              sudo chown -R "$(id -u):$(id -g)" "$SDK_DIR"
+            else
+              SDK_DIR="$HOME/android-sdk"
+              mkdir -p "$SDK_DIR/cmdline-tools"
+            fi
           fi
           SDKMANAGER=$(find "$SDK_DIR" -name sdkmanager -type f 2>/dev/null | head -n 1)
           if [ -z "$SDKMANAGER" ]; then
@@ -43,7 +50,7 @@ jobs:
             rm -f /tmp/cmdline-tools.zip
             SDKMANAGER="$SDK_DIR/cmdline-tools/latest/bin/sdkmanager"
           fi
-          chmod +x "$SDKMANAGER"
+          [ -x "$SDKMANAGER" ] || chmod +x "$SDKMANAGER"
           mkdir -p "$SDK_DIR/licenses"
           yes | "$SDKMANAGER" --sdk_root="$SDK_DIR" --licenses >/dev/null 2>&1 || true
           yes | "$SDKMANAGER" --sdk_root="$SDK_DIR" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
