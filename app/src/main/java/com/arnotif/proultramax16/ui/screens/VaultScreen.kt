@@ -1,6 +1,7 @@
 package com.arnotif.proultramax16.ui.screens
 
 import android.content.Intent
+import android.net.Uri
 import android.provider.Settings
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
@@ -93,8 +94,12 @@ fun VaultScreen(viewModel: MainViewModel) {
     val selectedDayKey by viewModel.selectedDayKey.collectAsState()
     val selectedPackage by viewModel.selectedPackage.collectAsState()
     val isListenerGranted by viewModel.isListenerGranted.collectAsState()
+    val isListenerConnected by viewModel.isListenerConnected.collectAsState()
+    val isKeepAliveRunning by viewModel.isKeepAliveRunning.collectAsState()
+    val isBatteryIgnored by viewModel.isBatteryOptimizedIgnored.collectAsState()
 
     var showSearch by remember { mutableStateOf(false) }
+    var showBackgroundPanel by remember { mutableStateOf(false) }
     var inspectedNotification by remember { mutableStateOf<NotificationEntity?>(null) }
     var showClearConfirm by remember { mutableStateOf(false) }
 
@@ -127,19 +132,27 @@ fun VaultScreen(viewModel: MainViewModel) {
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = if (isListenerGranted) {
-                                    "Aktif · Retensi 30 Hari · ${notifications.size} arsip"
-                                } else {
-                                    "Izin belum aktif · Ketuk untuk mengaktifkan"
+                                text = when {
+                                    isListenerGranted && isListenerConnected ->
+                                        "Latar Aktif · 30 Hari · ${notifications.size} arsip"
+                                    isListenerGranted ->
+                                        "Izin Aktif · Menghubungkan listener..."
+                                    else ->
+                                        "Izin belum aktif · Ketuk Latar"
                                 },
-                                color = if (isListenerGranted) SignalEmerald else SignalAmber,
+                                color = if (isListenerGranted && isListenerConnected) SignalEmerald else SignalAmber,
                                 fontSize = 11.5.sp,
                                 fontFamily = FontFamily.Monospace
                             )
                         }
                     }
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        HeaderActionChip(
+                            label = "Latar",
+                            active = showBackgroundPanel || !isListenerGranted,
+                            onClick = { showBackgroundPanel = !showBackgroundPanel }
+                        )
                         HeaderActionChip(
                             label = if (showSearch) "Tutup" else "Cari",
                             active = showSearch,
@@ -150,7 +163,7 @@ fun VaultScreen(viewModel: MainViewModel) {
                         )
                         if (unreadTotal > 0) {
                             HeaderActionChip(
-                                label = "Tandai Dibaca",
+                                label = "Baca",
                                 active = false,
                                 onClick = { viewModel.markAllRead() }
                             )
@@ -229,16 +242,46 @@ fun VaultScreen(viewModel: MainViewModel) {
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            if (!isListenerGranted) {
+            if (!isListenerGranted || showBackgroundPanel || !isBatteryIgnored) {
                 item {
-                    PermissionOnboardingCard(
-                        onOpenSettings = {
+                    BackgroundAndPermissionCard(
+                        isListenerGranted = isListenerGranted,
+                        isListenerConnected = isListenerConnected,
+                        isKeepAliveRunning = isKeepAliveRunning,
+                        isBatteryIgnored = isBatteryIgnored,
+                        onOpenListenerSettings = {
                             context.startActivity(
                                 Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).apply {
                                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                                 }
                             )
-                        }
+                        },
+                        onOpenAppDetails = {
+                            context.startActivity(
+                                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                    data = Uri.parse("package:${context.packageName}")
+                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                }
+                            )
+                        },
+                        onRequestIgnoreBattery = {
+                            try {
+                                context.startActivity(
+                                    Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                                        data = Uri.parse("package:${context.packageName}")
+                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    }
+                                )
+                            } catch (_: Exception) {
+                                context.startActivity(
+                                    Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).apply {
+                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    }
+                                )
+                            }
+                        },
+                        onRebindNow = { viewModel.forceRebindAndStartBackground() },
+                        onSendTest = { viewModel.sendTestNotification() }
                     )
                 }
             }
@@ -510,11 +553,24 @@ private fun GroupingTab(
 }
 
 @Composable
-private fun PermissionOnboardingCard(onOpenSettings: () -> Unit) {
+private fun BackgroundAndPermissionCard(
+    isListenerGranted: Boolean,
+    isListenerConnected: Boolean,
+    isKeepAliveRunning: Boolean,
+    isBatteryIgnored: Boolean,
+    onOpenListenerSettings: () -> Unit,
+    onOpenAppDetails: () -> Unit,
+    onRequestIgnoreBattery: () -> Unit,
+    onRebindNow: () -> Unit,
+    onSendTest: () -> Unit
+) {
     Surface(
         color = VaultSurface,
         shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(1.dp, SignalAmber.copy(alpha = 0.6f)),
+        border = BorderStroke(
+            1.dp,
+            if (isListenerGranted && isBatteryIgnored) HairlineStroke else SignalAmber.copy(alpha = 0.65f)
+        ),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
@@ -522,27 +578,114 @@ private fun PermissionOnboardingCard(onOpenSettings: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(
-                text = "Aktifkan Akses Pembaca Notifikasi",
+                text = "Status Layanan & Latar Belakang",
                 color = SignalAmber,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Bold
             )
+
             Text(
-                text = "Agar ArNotification dapat mencatat notifikasi yang masuk ke database lokal (retensi 30 hari), izinkan akses Notification Listener pada pengaturan Android.",
-                color = WarmCream,
-                fontSize = 13.sp,
-                lineHeight = 19.sp
+                text = "1. Akses Notifikasi: ${if (isListenerGranted) "Diizinkan" else "Belum Aktif"} · " +
+                    "Listener: ${if (isListenerConnected) "Terhubung" else "Menunggu"}",
+                color = if (isListenerGranted && isListenerConnected) SignalEmerald else WarmCream,
+                fontSize = 12.sp,
+                fontFamily = FontFamily.Monospace
             )
-            Button(
-                onClick = onOpenSettings,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = SignalAmber,
-                    contentColor = ObsidianCanvas
-                ),
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.fillMaxWidth()
+
+            Text(
+                text = "2. Layanan Latar Belakang: ${if (isKeepAliveRunning) "Aktif" else "Siaga"} · " +
+                    "Baterai: ${if (isBatteryIgnored) "Bebas Optimasi" else "Masih Dibatasi"}",
+                color = if (isKeepAliveRunning && isBatteryIgnored) SignalEmerald else MutedSlate,
+                fontSize = 12.sp,
+                fontFamily = FontFamily.Monospace
+            )
+
+            if (!isListenerGranted) {
+                Text(
+                    text = "Penting untuk Android 13+: Jika tombol ArNotification terkunci abu-abu di menu Akses Notifikasi, buka Info Aplikasi -> ketuk ikon titik tiga (⋮) kanan atas -> Izinkan setelan terbatas.",
+                    color = WarmCream.copy(alpha = 0.9f),
+                    fontSize = 12.5.sp,
+                    lineHeight = 18.sp
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text("Buka Pengaturan Akses Notifikasi", fontWeight = FontWeight.SemiBold)
+                Button(
+                    onClick = onOpenListenerSettings,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = SignalAmber,
+                        contentColor = ObsidianCanvas
+                    ),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(
+                        text = if (isListenerGranted) "Cek Akses Notif" else "Izinkan Notifikasi",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                OutlinedButton(
+                    onClick = onOpenAppDetails,
+                    border = BorderStroke(1.dp, HairlineStroke),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = WarmCream),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(
+                        text = "Info Aplikasi",
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            if (!isBatteryIgnored) {
+                OutlinedButton(
+                    onClick = onRequestIgnoreBattery,
+                    border = BorderStroke(1.dp, SignalAmber.copy(alpha = 0.6f)),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = SignalAmber),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "Bebaskan dari Penghemat Baterai (Wajib saat app ditutup)",
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onRebindNow,
+                    border = BorderStroke(1.dp, HairlineStroke),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = WarmCream),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Hubungkan Ulang", fontSize = 12.sp, maxLines = 1)
+                }
+                OutlinedButton(
+                    onClick = onSendTest,
+                    border = BorderStroke(1.dp, SignalEmerald.copy(alpha = 0.6f)),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = SignalEmerald),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Tes Tangkap Notif", fontSize = 12.sp, maxLines = 1)
+                }
             }
         }
     }

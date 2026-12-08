@@ -1,13 +1,19 @@
 package com.arnotif.proultramax16.ui
 
 import android.app.Application
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.os.PowerManager
+import androidx.core.app.NotificationCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.arnotif.proultramax16.ArNotificationApp
+import com.arnotif.proultramax16.R
 import com.arnotif.proultramax16.data.AppSummaryTuple
 import com.arnotif.proultramax16.data.DailySummaryTuple
 import com.arnotif.proultramax16.data.NotificationEntity
 import com.arnotif.proultramax16.service.ArNotificationListenerService
+import com.arnotif.proultramax16.service.VaultKeepAliveService
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -44,6 +50,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     )
     val isListenerGranted: StateFlow<Boolean> = _isListenerGranted.asStateFlow()
 
+    val isListenerConnected: StateFlow<Boolean> = ArNotificationListenerService.isConnected
+    val isKeepAliveRunning: StateFlow<Boolean> = VaultKeepAliveService.isRunning
+
+    private val _isBatteryOptimizedIgnored = MutableStateFlow(checkBatteryIgnored(application))
+    val isBatteryOptimizedIgnored: StateFlow<Boolean> = _isBatteryOptimizedIgnored.asStateFlow()
+
     @OptIn(ExperimentalCoroutinesApi::class)
     val notifications: StateFlow<List<NotificationEntity>> = _searchQuery
         .flatMapLatest { query ->
@@ -61,8 +73,54 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val appSummaries: StateFlow<List<AppSummaryTuple>> = repository.appSummaries
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    fun refreshPermissionState() {
-        _isListenerGranted.value = ArNotificationListenerService.isPermissionGranted(getApplication())
+    fun refreshSystemStates() {
+        val ctx = getApplication<Application>()
+        val granted = ArNotificationListenerService.isPermissionGranted(ctx)
+        _isListenerGranted.value = granted
+        _isBatteryOptimizedIgnored.value = checkBatteryIgnored(ctx)
+        if (granted) {
+            VaultKeepAliveService.start(ctx)
+            ArNotificationListenerService.requestRebindSafe(ctx)
+        }
+    }
+
+    fun forceRebindAndStartBackground() {
+        val ctx = getApplication<Application>()
+        if (ArNotificationListenerService.isPermissionGranted(ctx)) {
+            VaultKeepAliveService.start(ctx)
+            ArNotificationListenerService.requestRebindSafe(ctx)
+        }
+        refreshSystemStates()
+    }
+
+    fun sendTestNotification() {
+        val ctx = getApplication<Application>()
+        val manager = ctx.getSystemService(NotificationManager::class.java) ?: return
+        val channelId = "arnotif_test_channel"
+        if (manager.getNotificationChannel(channelId) == null) {
+            val ch = NotificationChannel(
+                channelId,
+                "Uji Tangkap Notifikasi",
+                NotificationManager.IMPORTANCE_DEFAULT
+            )
+            manager.createNotificationChannel(ch)
+        }
+        val notif = NotificationCompat.Builder(ctx, channelId)
+            .setSmallIcon(R.drawable.ic_notif_status)
+            .setContentTitle("Uji Tangkap ArNotification")
+            .setContentText("Jika pesan ini muncul di daftar riwayat, berarti NotificationListenerService berfungsi penuh.")
+            .setAutoCancel(true)
+            .build()
+        try {
+            manager.notify(9901, notif)
+        } catch (_: SecurityException) {
+            // Izin POST_NOTIFICATIONS belum diberikan
+        }
+    }
+
+    private fun checkBatteryIgnored(ctx: Application): Boolean {
+        val pm = ctx.getSystemService(PowerManager::class.java) ?: return false
+        return pm.isIgnoringBatteryOptimizations(ctx.packageName)
     }
 
     fun setGroupingMode(mode: VaultGroupingMode) {
